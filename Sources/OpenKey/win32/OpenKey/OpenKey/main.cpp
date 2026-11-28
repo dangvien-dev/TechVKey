@@ -32,6 +32,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 		return 1;
 	}
 #endif
+	//2.0.10 and older were named OpenKey64.exe / OpenKey32.exe: switch to TechVKey*.exe and run that copy instead.
+	//(after the admin check: an elevated process can also write into a protected install folder)
+	if (OpenKeyHelper::migrateLegacyExeName()) {
+		return 0;
+	}
 	AppDelegate app;
 	return app.run(hInstance);
 }

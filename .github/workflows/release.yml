@@ -2,8 +2,11 @@ name: Release
 
 # Phát hành bản cập nhật cho TechVKey (Windows).
 # Cách dùng: GitHub > Actions > Release > Run workflow > nhập số phiên bản (ví dụ 2.0.6).
-# Workflow sẽ: ghi số phiên bản vào mã nguồn, build x86 + x64, tạo release có tag = số phiên bản
-# kèm file OpenKey<số phiên bản>-Windows.zip, rồi cập nhật version.json trên master.
+# Workflow sẽ: ghi số phiên bản vào mã nguồn, build x86 + x64, tạo release có tag = số phiên bản kèm
+#   TechVKey<số phiên bản>-Setup.exe   bản cài đặt,
+#   TechVKey<số phiên bản>-Windows.zip bản portable (TechVKeyUpdate.exe tải file này),
+#   OpenKey<số phiên bản>-Windows.zip  gói cho updater cũ của bản 2.0.10 trở xuống,
+# rồi cập nhật version.json trên master.
 # Các máy đang chạy TechVKey đọc version.json đó và hỏi người dùng có muốn cập nhật không.
 on:
   workflow_dispatch:
@@ -68,14 +71,32 @@ jobs:
       shell: bash
       run: python .github/scripts/release_tools.py package "$VERSION" dist
 
-    - name: Tạo release và đính kèm file zip
+    # $env:VERSION đã được bước "Kiểm tra số phiên bản" xác nhận chỉ gồm số và dấu chấm
+    - name: Build bản cài đặt (Inno Setup)
+      shell: pwsh
+      run: |
+        $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+        if (-not (Test-Path $iscc)) {
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Không cài được Inno Setup' }
+        }
+        & $iscc /Q "/DAppVersion=$env:VERSION" "/O$PWD\dist" Sources\OpenKey\win32\Installer\TechVKey.iss
+        if ($LASTEXITCODE -ne 0) { throw "ISCC lỗi $LASTEXITCODE" }
+        if (-not (Test-Path "dist\TechVKey$env:VERSION-Setup.exe")) { throw 'Không thấy file cài đặt' }
+
+    - name: Tạo release và đính kèm file cài đặt + zip
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         NOTES: ${{ inputs.notes }}
       run: |
         set -euo pipefail
-        args=(release create "$VERSION" "dist/OpenKey$VERSION-Windows.zip" --title "TechVKey $VERSION" --target "$GITHUB_SHA")
+        # thứ tự file: bản cài đặt trước (trang web lấy file đầu tiên làm nút tải chính nếu không lọc được theo tên)
+        args=(release create "$VERSION"
+          "dist/TechVKey$VERSION-Setup.exe"
+          "dist/TechVKey$VERSION-Windows.zip"
+          "dist/OpenKey$VERSION-Windows.zip"
+          --title "TechVKey $VERSION" --target "$GITHUB_SHA")
         if [ -n "$NOTES" ]; then
           args+=(--notes "$NOTES")
         else

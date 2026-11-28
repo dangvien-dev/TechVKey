@@ -27,8 +27,11 @@ redistribute your new version, it MUST be open source.
  * Phát hành bản mới (bản Windows): GitHub > Actions > Release > Run workflow > nhập số phiên bản (ví dụ 2.0.6).
  * Workflow .github/workflows/release.yml tự làm hết các việc sau (đừng làm tay, dễ lệch):
  *  - ghi số phiên bản vào OpenKey.rc và version.json ("latestWinVersion"),
- *  - build, rồi tạo release với tag = tên phiên bản (ví dụ 2.0.6, KHÔNG có chữ v) kèm file
- *    OpenKey<tên phiên bản>-Windows.zip, trong đó OpenKey64.exe nằm ở GỐC file zip,
+ *  - build, rồi tạo release với tag = tên phiên bản (ví dụ 2.0.6, KHÔNG có chữ v) kèm:
+ *      TechVKey<tên phiên bản>-Setup.exe   bản cài đặt (Inno Setup),
+ *      TechVKey<tên phiên bản>-Windows.zip bản portable, TechVKey64.exe nằm ở GỐC file zip (TechVKeyUpdate.exe tải file này),
+ *      OpenKey<tên phiên bản>-Windows.zip  gói cho updater CŨ (2.0.10 trở xuống, tên OpenKeyUpdate.exe): cùng các file
+ *                                          đó nhưng giữ tên OpenKey64.exe; bản mới chạy lên sẽ tự đổi tên (OpenKeyHelper::migrateLegacyExeName),
  *  - cuối cùng mới đẩy version.json lên master để các máy bắt đầu thấy bản mới.
  * versionCode = major | minor << 8 | build << 16 (ví dụ 2.0.6 -> 393218); xem .github/scripts/release_tools.py.
  */
@@ -38,3 +41,17 @@ redistribute your new version, it MUST be open source.
 #define OPENKEY_RELEASES_URL          OPENKEY_REPO_URL L"/releases"
 #define OPENKEY_RELEASE_DOWNLOAD_URL  OPENKEY_REPO_URL L"/releases/download/"
 #define OPENKEY_VERSION_JSON_URL      L"https://raw.githubusercontent.com/" OPENKEY_REPO L"/master/version.json"
+
+/*
+ * Tên các file thực thi. Từ 2.0.11 đổi từ OpenKey*.exe sang TechVKey*.exe; tên cũ chỉ còn dùng để nhận ra và
+ * chuyển đổi bản cài cũ. Phải khớp với TargetName trong OpenKey.vcxproj / OpenKeyUpdate.vcxproj và
+ * PACKAGE_FILES trong .github/scripts/release_tools.py.
+ */
+#define TECHVKEY_EXE_64               L"TechVKey64.exe"
+#define TECHVKEY_EXE_32               L"TechVKey32.exe"
+#define TECHVKEY_UPDATER_EXE          L"TechVKeyUpdate.exe"
+#define TECHVKEY_ZIP_PREFIX           L"TechVKey"   //TechVKey<phiên bản>-Windows.zip
+
+#define LEGACY_EXE_64                 L"OpenKey64.exe"
+#define LEGACY_EXE_32                 L"OpenKey32.exe"
+#define LEGACY_UPDATER_EXE            L"OpenKeyUpdate.exe"

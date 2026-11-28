@@ -48,7 +48,15 @@ public:
 
 	static wstring getContentOfUrl(LPCTSTR url);
 
-	//Start OpenKeyUpdate.exe that sits next to this exe. Returns false if it could not be started.
+	//Bản 2.0.10 trở xuống tên OpenKey64.exe / OpenKey32.exe. Nếu chính tiến trình này đang chạy bằng tên cũ:
+	//chép sang TechVKey64.exe / TechVKey32.exe (và OpenKeyUpdate.exe -> TechVKeyUpdate.exe) rồi mở bản tên mới.
+	//Trả về true khi đã mở bản tên mới: tiến trình này phải thoát ngay.
+	static bool migrateLegacyExeName();
+	//Gọi trong bản tên mới: xóa các file tên cũ còn sót (chạy nền, thử lại vài giây vì tiến trình cũ có thể chưa thoát hẳn).
+	//Trả về true nếu thư mục có file tên cũ (để tạo lại lối tắt Desktop trỏ vào tên mới).
+	static bool cleanupLegacyFiles();
+
+	//Start TechVKeyUpdate.exe that sits next to this exe. Returns false if it could not be started.
 	static bool launchUpdater();
 	//gọi khi launchUpdater() thất bại: nói rõ đường dẫn + mã lỗi và đề nghị mở trang tải bản mới
 	static void showUpdaterLaunchFailed(HWND parent);

@@ -20,6 +20,9 @@ redistribute your new version, it MUST be open source.
 #include <fstream>
 #include <sstream>
 #include <string>
+
+//thư mục tạm (tương đối với thư mục cài) để giải nén gói cập nhật; gói cập nhật tên UPDATE_DIR ".zip"
+#define UPDATE_DIR L"_TechVKeyUpdate"
 #pragma comment(lib, "Urlmon.lib")
 
 using namespace std;
@@ -94,7 +97,7 @@ static void SetWorkingDirectoryToExeFolder() {
 	}
 }
 
-//Đường dẫn của chính OpenKeyUpdate.exe đang chạy (rỗng nếu không lấy được)
+//Đường dẫn của chính updater đang chạy (TechVKeyUpdate.exe, hoặc OpenKeyUpdate.exe ở bản cũ) (rỗng nếu không lấy được)
 static wstring SelfPath() {
 	WCHAR self[MAX_PATH];
 	DWORD len = GetModuleFileNameW(NULL, self, MAX_PATH);
@@ -112,12 +115,12 @@ static void DeleteOldUpdaterBackup() {
 	}
 }
 
-//Thay chính OpenKeyUpdate.exe bằng bản mới trong gói. Windows không cho ghi đè tệp .exe đang chạy nhưng cho ĐỔI TÊN nó:
+//Thay chính updater bằng bản mới trong gói. Windows không cho ghi đè tệp .exe đang chạy nhưng cho ĐỔI TÊN nó:
 //đổi tên bản đang chạy thành *.old rồi chuyển bản mới vào đúng chỗ. Trước đây updater không bao giờ được cập nhật nên sửa lỗi
 //ở updater không tới được máy người dùng. Chỉ là "cố gắng": thất bại thì giữ nguyên bản cũ, không ảnh hưởng việc cập nhật.
 static void ReplaceSelfBestEffort() {
 	wstring self = SelfPath();
-	if (self.empty() || GetFileAttributes(L"_OpenKeyUpdate\\OpenKeyUpdate.exe") == INVALID_FILE_ATTRIBUTES) {
+	if (self.empty() || GetFileAttributes(UPDATE_DIR L"\\" TECHVKEY_UPDATER_EXE) == INVALID_FILE_ATTRIBUTES) {
 		return;
 	}
 	wstring backup = self + L".old";
@@ -125,7 +128,7 @@ static void ReplaceSelfBestEffort() {
 	if (!MoveFileExW(self.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING)) {
 		return;
 	}
-	if (!MoveFileExW(L"_OpenKeyUpdate\\OpenKeyUpdate.exe", self.c_str(), MOVEFILE_COPY_ALLOWED)) {
+	if (!MoveFileExW(UPDATE_DIR L"\\" TECHVKEY_UPDATER_EXE, self.c_str(), MOVEFILE_COPY_ALLOWED)) {
 		MoveFileExW(backup.c_str(), self.c_str(), MOVEFILE_REPLACE_EXISTING); //trả lại bản cũ
 	}
 }
@@ -133,7 +136,7 @@ static void ReplaceSelfBestEffort() {
 //Mở lại TechVKey vừa cập nhật (cùng thư mục với updater). Thử CreateProcess trước; nếu Windows đòi nâng quyền
 //(ERROR_ELEVATION_REQUIRED) hoặc lỗi khác thì để shell mở.
 static bool RelaunchOpenKey(const wstring& dir) {
-	wstring exe = dir + L"\\OpenKey64.exe";
+	wstring exe = dir + L"\\" TECHVKEY_EXE_64;
 	wstring cmd = L"\"" + exe + L"\"";
 	STARTUPINFOW si = { sizeof(si) };
 	PROCESS_INFORMATION pi = {};
@@ -185,10 +188,10 @@ static bool RunHiddenAndWait(const wstring& commandLine, DWORD timeoutMs) {
 
 static void CleanUpUpdateFiles(const wstring& zipPath) {
 	DeleteFile(zipPath.c_str());
-	DeleteFile(L"_OpenKeyUpdate\\OpenKeyUpdate.exe");
-	DeleteFile(L"_OpenKeyUpdate\\OpenKey64.exe");
-	DeleteFile(L"_OpenKeyUpdate\\OpenKey32.exe");
-	RemoveDirectory(L".\\_OpenKeyUpdate");
+	DeleteFile(UPDATE_DIR L"\\" TECHVKEY_UPDATER_EXE);
+	DeleteFile(UPDATE_DIR L"\\" TECHVKEY_EXE_64);
+	DeleteFile(UPDATE_DIR L"\\" TECHVKEY_EXE_32);
+	RemoveDirectory(UPDATE_DIR);
 }
 
 DWORD WINAPI UpdateThreadFunction(LPVOID lpParam) {
@@ -197,7 +200,7 @@ DWORD WINAPI UpdateThreadFunction(LPVOID lpParam) {
 	if (currentDirLen == 0 || currentDirLen >= MAX_PATH) {
 		FailAndExit();
 	}
-	wstring path = wstring(currentDir) + L"\\_OpenKey.tempf";
+	wstring path = wstring(currentDir) + L"\\_TechVKey.tempf";
 	HRESULT res = URLDownloadToFile(NULL, OPENKEY_VERSION_JSON_URL, path.c_str(), 0, NULL);
 
 	wstring data;
@@ -226,19 +229,19 @@ DWORD WINAPI UpdateThreadFunction(LPVOID lpParam) {
 
 	//download zip file
 	wstring updateUrl = OPENKEY_RELEASE_DOWNLOAD_URL + versionName +
-		L"/OpenKey" + versionName + L"-Windows.zip";
-	wstring zipPath = wstring(currentDir) + L"\\_OpenKeyUpdate.zip";
+		L"/" TECHVKEY_ZIP_PREFIX + versionName + L"-Windows.zip";
+	wstring zipPath = wstring(currentDir) + L"\\" UPDATE_DIR L".zip";
 	res = URLDownloadToFile(NULL, updateUrl.c_str(), zipPath.c_str(), 0, NULL);
 	if (res != S_OK) {
 		FailAndExit();
 	}
 
 	//extract zip file and wait for it; -Force because a previous failed attempt may have left files behind
-	RunHiddenAndWait(L"powershell.exe -NoP -NonI -Command \"Expand-Archive -Force '.\\_OpenKeyUpdate.zip' '.\\_OpenKeyUpdate'\"", 120000);
+	RunHiddenAndWait(L"powershell.exe -NoP -NonI -Command \"Expand-Archive -Force '.\\_TechVKeyUpdate.zip' '.\\_TechVKeyUpdate'\"", 120000);
 
-	//Only touch the installed exe once the new one is really there. The old code deleted OpenKey64.exe
+	//Only touch the installed exe once the new one is really there. The old code deleted the exe
 	//first, so an extraction that was slow or failed (no PowerShell 5) left the user without OpenKey.
-	if (GetFileAttributes(L"_OpenKeyUpdate\\OpenKey64.exe") == INVALID_FILE_ATTRIBUTES) {
+	if (GetFileAttributes(UPDATE_DIR L"\\" TECHVKEY_EXE_64) == INVALID_FILE_ATTRIBUTES) {
 		CleanUpUpdateFiles(zipPath);
 		FailAndExit();
 	}
@@ -246,7 +249,7 @@ DWORD WINAPI UpdateThreadFunction(LPVOID lpParam) {
 	//OpenKey may still be shutting down (an exe cannot be replaced while it runs): retry for up to 10 seconds
 	bool replaced = false;
 	for (int attempt = 0; attempt < 20 && !replaced; attempt++) {
-		replaced = MoveFileEx(L"_OpenKeyUpdate\\OpenKey64.exe", L"OpenKey64.exe",
+		replaced = MoveFileEx(UPDATE_DIR L"\\" TECHVKEY_EXE_64, TECHVKEY_EXE_64,
 			MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) != FALSE;
 		if (!replaced) {
 			Sleep(500);

@@ -73,15 +73,27 @@ class PackageTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
-        for src, _ in rt.PACKAGE_FILES:
+        for i, (src, _, _) in enumerate(rt.PACKAGE_FILES):
             f = self.root / src
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_bytes(b'MZ' + b'\x00' * 64)
+            f.write_bytes(b'MZ' + bytes([i]) * 64)  # mỗi file một nội dung để kiểm tra đúng file vào đúng tên
 
     def test_zip_name_and_layout_match_the_updater(self):
-        zp = rt.cmd_package('2.0.6', self.root / 'dist', self.root)
-        self.assertEqual(zp.name, 'OpenKey2.0.6-Windows.zip')  # OpenKeyUpdate.exe tải đúng tên này
-        self.assertEqual(sorted(zipfile.ZipFile(zp).namelist()), ['OpenKey32.exe', 'OpenKey64.exe', 'OpenKeyUpdate.exe'])
+        new_zip, legacy_zip = rt.cmd_package('2.0.6', self.root / 'dist', self.root)
+        self.assertEqual(new_zip.name, 'TechVKey2.0.6-Windows.zip')  # TechVKeyUpdate.exe tải đúng tên này
+        self.assertEqual(sorted(zipfile.ZipFile(new_zip).namelist()),
+                         ['TechVKey32.exe', 'TechVKey64.exe', 'TechVKeyUpdate.exe'])
+
+    def test_legacy_zip_keeps_the_names_old_updaters_expect(self):
+        # OpenKeyUpdate.exe của bản 2.0.10 trở xuống tải OpenKey<ver>-Windows.zip và lấy OpenKey64.exe ở gốc zip
+        new_zip, legacy_zip = rt.cmd_package('2.0.6', self.root / 'dist', self.root)
+        self.assertEqual(legacy_zip.name, 'OpenKey2.0.6-Windows.zip')
+        self.assertEqual(sorted(zipfile.ZipFile(legacy_zip).namelist()),
+                         ['OpenKey32.exe', 'OpenKey64.exe', 'OpenKeyUpdate.exe'])
+        # cùng nội dung, chỉ khác tên
+        with zipfile.ZipFile(new_zip) as zn, zipfile.ZipFile(legacy_zip) as zl:
+            for _, new_name, old_name in rt.PACKAGE_FILES:
+                self.assertEqual(zn.read(new_name), zl.read(old_name))
 
     def test_rejects_missing_or_non_executable_output(self):
         (self.root / rt.PACKAGE_FILES[0][0]).write_bytes(b'not an exe')
