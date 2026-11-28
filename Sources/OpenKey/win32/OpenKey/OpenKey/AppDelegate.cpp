@@ -137,6 +137,12 @@ int AppDelegate::run(HINSTANCE hInstance) {
 
 	//init OpenKey Engine
 	OpenKeyManager::initEngine();
+
+	//vừa chuyển từ OpenKey64.exe sang TechVKey64.exe: xóa file tên cũ, lối tắt Desktop trỏ sang tên mới
+	//(lối khởi động cùng Windows đã được ghi lại theo tên mới trong initEngine)
+	if (OpenKeyHelper::cleanupLegacyFiles() && vCreateDesktopShortcut) {
+		OpenKeyManager::createDesktopShortcut();
+	}
 	Theme::setMode(vThemeMode); //cài đặt đã được nạp
 
 	//create system tray

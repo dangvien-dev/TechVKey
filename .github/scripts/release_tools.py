@@ -2,12 +2,17 @@
 """Công cụ phát hành TechVKey cho Windows. Được gọi từ .github/workflows/release.yml.
 
   release_tools.py bump <X.Y.Z>             ghi số phiên bản mới vào version.json và OpenKey.rc
-  release_tools.py package <X.Y.Z> <outdir>  đóng gói OpenKey<X.Y.Z>-Windows.zip từ kết quả build
+  release_tools.py package <X.Y.Z> <outdir>  đóng gói 2 file zip từ kết quả build (xem dưới)
 
-Quy ước (phải khớp với OpenKeyUpdate.exe và OpenKeyManager::checkUpdate):
+Quy ước (phải khớp với TechVKeyUpdate.exe, OpenKeyManager::checkUpdate và RepoConfig.h):
   - versionCode = major | minor << 8 | build << 16 (mỗi số 0..255), giống OpenKeyHelper::getVersionNumber.
-  - Tag của release = tên phiên bản (ví dụ 2.0.6, KHÔNG có chữ v) và file đính kèm là OpenKey<tên>-Windows.zip.
-  - OpenKey64.exe phải nằm ở GỐC file zip (updater giải nén vào _OpenKeyUpdate rồi lấy OpenKey64.exe).
+  - Tag của release = tên phiên bản (ví dụ 2.0.6, KHÔNG có chữ v).
+  - TechVKey<tên>-Windows.zip: bản portable, TechVKeyUpdate.exe tải file này. TechVKey64.exe phải nằm ở GỐC file zip
+    (updater giải nén vào _TechVKeyUpdate rồi lấy TechVKey64.exe).
+  - OpenKey<tên>-Windows.zip: cùng các file đó nhưng mang tên cũ (OpenKey64.exe, OpenKeyUpdate.exe...), dành cho
+    OpenKeyUpdate.exe của bản 2.0.10 trở xuống (nó chỉ biết tải đúng tên này và thay OpenKey64.exe). Bản mới được
+    mở lên bằng tên cũ sẽ tự chép sang tên TechVKey*.exe (OpenKeyHelper::migrateLegacyExeName). Đừng bỏ gói này:
+    máy nào còn bản cũ sẽ không cập nhật được nữa.
 """
 import re
 import sys
@@ -19,12 +24,14 @@ WIN_DIR = Path('Sources/OpenKey/win32/OpenKey')
 RC_FILE = WIN_DIR / 'OpenKey/OpenKey.rc'
 VERSION_JSON = Path('version.json')
 
-# (đường dẫn trong thư mục build) -> (tên trong file zip)
+# (đường dẫn trong thư mục build, tên trong TechVKey<ver>-Windows.zip, tên trong gói cũ OpenKey<ver>-Windows.zip)
 PACKAGE_FILES = [
-    (WIN_DIR / 'x64/Release/OpenKey64.exe', 'OpenKey64.exe'),
-    (WIN_DIR / 'x64/Release/OpenKeyUpdate.exe', 'OpenKeyUpdate.exe'),
-    (WIN_DIR / 'Release/OpenKey32.exe', 'OpenKey32.exe'),
+    (WIN_DIR / 'x64/Release/TechVKey64.exe', 'TechVKey64.exe', 'OpenKey64.exe'),
+    (WIN_DIR / 'x64/Release/TechVKeyUpdate.exe', 'TechVKeyUpdate.exe', 'OpenKeyUpdate.exe'),
+    (WIN_DIR / 'Release/TechVKey32.exe', 'TechVKey32.exe', 'OpenKey32.exe'),
 ]
+ZIP_NAME = 'TechVKey%s-Windows.zip'
+LEGACY_ZIP_NAME = 'OpenKey%s-Windows.zip'
 
 
 class ReleaseError(Exception):
@@ -105,9 +112,7 @@ def cmd_package(version, out_dir, root=REPO_ROOT):
     version = '%d.%d.%d' % parts
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = out_dir / ('OpenKey%s-Windows.zip' % version)
-
-    for src, _ in PACKAGE_FILES:
+    for src, _, _ in PACKAGE_FILES:
         f = root / src
         if not f.is_file() or f.stat().st_size == 0:
             raise ReleaseError('Thiếu file build: %s' % src)
@@ -115,11 +120,15 @@ def cmd_package(version, out_dir, root=REPO_ROOT):
             if fh.read(2) != b'MZ':
                 raise ReleaseError('%s không phải file thực thi Windows.' % src)
 
-    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
-        for src, name in PACKAGE_FILES:
-            z.write(root / src, arcname=name)  # arcname không có thư mục: file nằm ở gốc zip
-    print(zip_path)
-    return zip_path
+    paths = []
+    for zip_name, column in ((ZIP_NAME, 1), (LEGACY_ZIP_NAME, 2)):
+        zip_path = out_dir / (zip_name % version)
+        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
+            for entry in PACKAGE_FILES:
+                z.write(root / entry[0], arcname=entry[column])  # arcname không có thư mục: file nằm ở gốc zip
+        print(zip_path)
+        paths.append(zip_path)
+    return paths
 
 
 def main(argv):

@@ -109,25 +109,36 @@ static void runHidden(const wstring& commandLine) {
 	}
 }
 
+//Ten muc khoi dong cung Windows (gia tri trong khoa Run va ten task cua Task Scheduler).
+//Ban 2.0.10 tro xuong dung ten "OpenKey": van xoa muc cu de khong chay 2 lan / tro vao OpenKey64.exe da bi xoa.
+static LPCTSTR _runOnStartupName = _T("TechVKey");
+static LPCTSTR _legacyRunOnStartupName = _T("OpenKey");
+
 void OpenKeyHelper::registerRunOnStartup(const int& val) {
 	HKEY hRunKey = NULL;
+	if (ERROR_SUCCESS == RegOpenKeyEx(HKEY_CURRENT_USER, _runOnStartupKeyPath, 0, KEY_SET_VALUE, &hRunKey)) {
+		RegDeleteValue(hRunKey, _legacyRunOnStartupName);
+		RegCloseKey(hRunKey);
+	}
 	if (val) {
 		//quote the path: it may contain spaces
 		wstring quotedPath = L"\"" + getFullPath() + L"\"";
 		if (vRunAsAdmin) {
-			//schtasks needs the inner quotes escaped: /tr "\"C:\path with space\OpenKey.exe\""
-			runHidden(L"schtasks /create /sc onlogon /tn OpenKey /rl highest /tr \"\\\"" + getFullPath() + L"\\\"\" /f");
+			runHidden(L"schtasks /delete /tn OpenKey /f");
+			//schtasks needs the inner quotes escaped: /tr "\"C:\path with space\TechVKey64.exe\""
+			runHidden(L"schtasks /create /sc onlogon /tn TechVKey /rl highest /tr \"\\\"" + getFullPath() + L"\\\"\" /f");
 		} else {
 			if (ERROR_SUCCESS == RegOpenKeyEx(HKEY_CURRENT_USER, _runOnStartupKeyPath, 0, KEY_SET_VALUE, &hRunKey)) {
-				RegSetValueEx(hRunKey, _T("OpenKey"), 0, REG_SZ, (const BYTE*)quotedPath.c_str(), ((DWORD)quotedPath.size() + 1) * sizeof(TCHAR));
+				RegSetValueEx(hRunKey, _runOnStartupName, 0, REG_SZ, (const BYTE*)quotedPath.c_str(), ((DWORD)quotedPath.size() + 1) * sizeof(TCHAR));
 				RegCloseKey(hRunKey);
 			}
 		}
 	} else {
 		if (ERROR_SUCCESS == RegOpenKeyEx(HKEY_CURRENT_USER, _runOnStartupKeyPath, 0, KEY_SET_VALUE, &hRunKey)) {
-			RegDeleteValue(hRunKey, _T("OpenKey"));
+			RegDeleteValue(hRunKey, _runOnStartupName);
 			RegCloseKey(hRunKey);
 		}
+		runHidden(L"schtasks /delete /tn TechVKey /f");
 		runHidden(L"schtasks /delete /tn OpenKey /f");
 	}
 }
@@ -169,8 +180,10 @@ string& OpenKeyHelper::getFrontMostAppExecuteName() {
 	}
 	LPCTSTR lastSlash = _tcsrchr(_exePath, '\\');
 	_exeName = lastSlash ? lastSlash + 1 : _exePath;
-	if (wcscmp(_exeName, _T("OpenKey64.exe")) == 0 ||
-		wcscmp(_exeName, _T("OpenKey32.exe")) == 0 || 
+	if (wcscmp(_exeName, TECHVKEY_EXE_64) == 0 ||
+		wcscmp(_exeName, TECHVKEY_EXE_32) == 0 ||
+		wcscmp(_exeName, LEGACY_EXE_64) == 0 ||
+		wcscmp(_exeName, LEGACY_EXE_32) == 0 || 
 		wcscmp(_exeName, _T("explorer.exe")) == 0) {
 		return _exeNameUtf8;
 	}
@@ -379,7 +392,144 @@ wstring OpenKeyHelper::getVersionString() {
 	}
 }
 
-//kết quả lần mở OpenKeyUpdate.exe gần nhất, để báo lỗi cho rõ
+// ---------- đổi tên file thực thi OpenKey*.exe -> TechVKey*.exe (từ 2.0.11) ----------
+
+static bool isFile(const wstring& path) {
+	DWORD attr = GetFileAttributesW(path.c_str());
+	return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+//FILEVERSION của một file .exe (0 nếu không đọc được), dạng MS << 32 | LS để so sánh trực tiếp
+static ULONGLONG fileVersionOf(const wstring& path) {
+	DWORD dummy = 0;
+	DWORD size = GetFileVersionInfoSizeW(path.c_str(), &dummy);
+	if (size == 0) {
+		return 0;
+	}
+	std::vector<BYTE> data(size);
+	if (!GetFileVersionInfoW(path.c_str(), 0, size, &data[0])) {
+		return 0;
+	}
+	VS_FIXEDFILEINFO* info = NULL;
+	UINT len = 0;
+	if (!VerQueryValueW(&data[0], L"\\", (LPVOID*)&info, &len) || info == NULL || len < sizeof(VS_FIXEDFILEINFO) ||
+		info->dwSignature != 0xfeef04bd) {
+		return 0;
+	}
+	return ((ULONGLONG)info->dwFileVersionMS << 32) | info->dwFileVersionLS;
+}
+
+//tách đường dẫn đầy đủ của exe đang chạy thành thư mục (có dấu \ ở cuối) và tên file
+static bool splitSelfPath(wstring& dir, wstring& name) {
+	wstring full = OpenKeyHelper::getFullPath();
+	size_t slash = full.find_last_of(L"\\/");
+	if (slash == wstring::npos) {
+		return false;
+	}
+	dir = full.substr(0, slash + 1);
+	name = full.substr(slash + 1);
+	return true;
+}
+
+//chép src sang dst nếu dst chưa có hoặc là bản cũ hơn (không bao giờ đè bản mới hơn bằng bản cũ)
+static bool copyIfNewer(const wstring& src, const wstring& dst) {
+	if (!isFile(src)) {
+		return false;
+	}
+	if (isFile(dst) && fileVersionOf(src) <= fileVersionOf(dst)) {
+		return true;
+	}
+	return CopyFileW(src.c_str(), dst.c_str(), FALSE) != FALSE;
+}
+
+bool OpenKeyHelper::migrateLegacyExeName() {
+	wstring dir, name;
+	if (!splitSelfPath(dir, name)) {
+		return false;
+	}
+	bool is64;
+	if (_wcsicmp(name.c_str(), LEGACY_EXE_64) == 0) {
+		is64 = true;
+	} else if (_wcsicmp(name.c_str(), LEGACY_EXE_32) == 0) {
+		is64 = false;
+	} else {
+		return false;
+	}
+	if (FindWindow(APP_CLASS, NULL) != NULL) {
+		return false; //đã có bản đang chạy: để AppDelegate::run xử lý như bình thường
+	}
+
+	wstring newExe = dir + (is64 ? TECHVKEY_EXE_64 : TECHVKEY_EXE_32);
+	if (!copyIfNewer(dir + name, newExe)) {
+		return false; //thư mục không ghi được: cứ chạy bằng tên cũ
+	}
+	//updater và bản kiến trúc còn lại (nếu có) cũng sang tên mới
+	copyIfNewer(dir + LEGACY_UPDATER_EXE, dir + TECHVKEY_UPDATER_EXE);
+	if (is64) {
+		copyIfNewer(dir + LEGACY_EXE_32, dir + TECHVKEY_EXE_32);
+	} else {
+		copyIfNewer(dir + LEGACY_EXE_64, dir + TECHVKEY_EXE_64);
+	}
+
+	wstring cmd = L"\"" + newExe + L"\"";
+	STARTUPINFOW si = { sizeof(si) };
+	PROCESS_INFORMATION pi = {};
+	if (CreateProcessW(newExe.c_str(), &cmd[0], NULL, NULL, FALSE, 0, NULL, dir.c_str(), &si, &pi)) {
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+		return true;
+	}
+	return (INT_PTR)ShellExecuteW(NULL, L"open", newExe.c_str(), NULL, dir.c_str(), SW_SHOWNORMAL) > 32;
+}
+
+static DWORD WINAPI cleanupLegacyFilesThread(LPVOID param) {
+	wstring* dirPtr = (wstring*)param;
+	wstring dir = *dirPtr;
+	delete dirPtr;
+	//(file tên cũ, file tên mới): chỉ xóa file cũ khi đã có file tên mới tương ứng
+	const LPCWSTR pairs[][2] = {
+		{ LEGACY_EXE_64, TECHVKEY_EXE_64 },
+		{ LEGACY_EXE_32, TECHVKEY_EXE_32 },
+		{ LEGACY_UPDATER_EXE, TECHVKEY_UPDATER_EXE },
+	};
+	//tiến trình cũ (OpenKey64.exe vừa mở bản này, hoặc OpenKeyUpdate.exe) có thể chưa thoát hẳn: thử lại tới ~15 giây
+	for (int attempt = 0; attempt < 30; attempt++) {
+		bool pending = false;
+		for (const auto& p : pairs) {
+			wstring oldFile = dir + p[0];
+			if (isFile(oldFile) && isFile(dir + p[1]) && !DeleteFileW(oldFile.c_str())) {
+				pending = true;
+			}
+		}
+		DeleteFileW((dir + LEGACY_UPDATER_EXE L".old").c_str()); //bản sao lưu do updater cũ để lại
+		if (!pending) {
+			break;
+		}
+		Sleep(500);
+	}
+	return 0;
+}
+
+bool OpenKeyHelper::cleanupLegacyFiles() {
+	wstring dir, name;
+	if (!splitSelfPath(dir, name)) {
+		return false;
+	}
+	if (_wcsicmp(name.c_str(), TECHVKEY_EXE_64) != 0 && _wcsicmp(name.c_str(), TECHVKEY_EXE_32) != 0) {
+		return false;
+	}
+	bool hadLegacy = isFile(dir + LEGACY_EXE_64) || isFile(dir + LEGACY_EXE_32);
+	if (!hadLegacy && !isFile(dir + LEGACY_UPDATER_EXE) && !isFile(dir + LEGACY_UPDATER_EXE L".old")) {
+		return false;
+	}
+	HANDLE t = CreateThread(NULL, 0, cleanupLegacyFilesThread, new wstring(dir), 0, NULL);
+	if (t != NULL) {
+		CloseHandle(t);
+	}
+	return hadLegacy;
+}
+
+//kết quả lần mở TechVKeyUpdate.exe gần nhất, để báo lỗi cho rõ
 static wstring _updaterPath;
 static DWORD _updaterError = 0;
 
@@ -394,13 +544,18 @@ bool OpenKeyHelper::launchUpdater() {
 		return false;
 	}
 	dir.resize(slash + 1); //keep the trailing backslash
-	wstring updater = dir + L"OpenKeyUpdate.exe";
+	wstring updater = dir + TECHVKEY_UPDATER_EXE;
+	//bản cài cũ chưa được đổi tên (thư mục không ghi được lúc chuyển đổi): dùng updater tên cũ
+	if (GetFileAttributesW(updater.c_str()) == INVALID_FILE_ATTRIBUTES &&
+		GetFileAttributesW((dir + LEGACY_UPDATER_EXE).c_str()) != INVALID_FILE_ATTRIBUTES) {
+		updater = dir + LEGACY_UPDATER_EXE;
+	}
 	_updaterPath = updater;
 	_updaterError = 0;
 
 	//CreateProcess trước: không đi qua Attachment Manager / SmartScreen của shell, nên file tải từ internet
 	//(có Mark of the Web) không bị cảnh báo hoặc chặn khi được mở từ một tiến trình chạy nền.
-	//OpenKeyUpdate replaces files relative to its working directory, so start it in our folder.
+	//The updater replaces files relative to its working directory, so start it in our folder.
 	wstring cmd = L"\"" + updater + L"\"";
 	STARTUPINFOW si;
 	ZeroMemory(&si, sizeof(si));
@@ -427,8 +582,8 @@ void OpenKeyHelper::showUpdaterLaunchFailed(HWND parent) {
 	bool missing = _updaterPath.empty() || GetFileAttributesW(_updaterPath.c_str()) == INVALID_FILE_ATTRIBUTES;
 	wstring msg;
 	if (missing) {
-		msg = L"Không tìm thấy OpenKeyUpdate.exe trong thư mục của chương trình:\n" + _updaterPath +
-			L"\n\nHãy chép OpenKeyUpdate.exe vào cùng thư mục với OpenKey64.exe rồi thử lại.";
+		msg = L"Không tìm thấy " TECHVKEY_UPDATER_EXE L" trong thư mục của chương trình:\n" + _updaterPath +
+			L"\n\nHãy chép " TECHVKEY_UPDATER_EXE L" vào cùng thư mục với " TECHVKEY_EXE_64 L" rồi thử lại.";
 	} else {
 		msg = L"Windows không cho chạy:\n" + _updaterPath + L"\n(mã lỗi " + std::to_wstring(_updaterError) + L")" +
 			L"\n\nNếu file tải từ internet: chuột phải file > Properties > tích Unblock > OK, rồi thử lại. "

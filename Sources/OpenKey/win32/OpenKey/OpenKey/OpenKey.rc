@@ -428,12 +428,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "The OpenKey Project"
+            VALUE "CompanyName", "TechVKey (based on OpenKey)"
             VALUE "FileDescription", "TechVKey - Bộ gõ Tiếng Việt nguồn mở"
             VALUE "FileVersion", "2.0.10.0"
-            VALUE "InternalName", "OpenKey.exe"
+            VALUE "InternalName", "TechVKey.exe"
             VALUE "LegalCopyright", "Copyright (C) 2019 - Mai Vũ Tuyên"
-            VALUE "OriginalFilename", "OpenKey.exe"
+            VALUE "OriginalFilename", "TechVKey.exe"
             VALUE "ProductName", "TechVKey"
             VALUE "ProductVersion", "2.0.10.0"
         END

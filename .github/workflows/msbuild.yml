@@ -42,17 +42,30 @@ jobs:
     - name: Build x64
       run: msbuild -m -target:Rebuild -p:Configuration=Release -p:Platform=x64 ${{env.SOLUTION_FILE_PATH}}
 
+    # Kiểm tra bản cài đặt vẫn build được (bản phát hành thật do release.yml build)
+    - name: Build installer
+      shell: pwsh
+      run: |
+        $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+        if (-not (Test-Path $iscc)) {
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Không cài được Inno Setup' }
+        }
+        & $iscc /Q /DAppVersion=0.0.0 Sources\OpenKey\win32\Installer\TechVKey.iss
+        if ($LASTEXITCODE -ne 0) { throw "ISCC lỗi $LASTEXITCODE" }
+
     - name: Upload a Build Artifact
       id: upload
       uses: actions/upload-artifact@v4
       with:
-        name: OpenKey
+        name: TechVKey
         path: |
           ${{env.SOLUTION_FILE_PATH}}/Release/
           ${{env.SOLUTION_FILE_PATH}}/x64/Release/
+          Sources/OpenKey/win32/Installer/Output/
 
     outputs:
-      subject-name: OpenKey
+      subject-name: TechVKey
       subject-digest: ${{steps.upload.outputs.artifact-digest}}
 
   attest:

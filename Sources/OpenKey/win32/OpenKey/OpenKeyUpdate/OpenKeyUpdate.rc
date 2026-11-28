@@ -74,7 +74,7 @@ END
 
 IDD_ABOUTBOX DIALOGEX 0, 0, 170, 62
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "About OpenKeyUpdate"
+CAPTION "About TechVKeyUpdate"
 FONT 8, "MS Shell Dlg", 0, 0, 0x1
 BEGIN
     ICON            IDR_MAINFRAME,IDC_STATIC,14,14,21,20
@@ -157,8 +157,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,0,1
- PRODUCTVERSION 1,0,0,1
+ FILEVERSION 2,1,0,0
+ PRODUCTVERSION 2,1,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -173,14 +173,14 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "The OpenKey Project"
+            VALUE "CompanyName", "TechVKey (based on OpenKey)"
             VALUE "FileDescription", "Update Helper for TechVKey"
-            VALUE "FileVersion", "1.0.0.1"
-            VALUE "InternalName", "OpenKeyUpdate.exe"
+            VALUE "FileVersion", "2.1.0.0"
+            VALUE "InternalName", "TechVKeyUpdate.exe"
             VALUE "LegalCopyright", "Copyright (C) 2019"
-            VALUE "OriginalFilename", "OpenKeyUpdate.exe"
+            VALUE "OriginalFilename", "TechVKeyUpdate.exe"
             VALUE "ProductName", "TechVKey Auto Update"
-            VALUE "ProductVersion", "1.0.0.1"
+            VALUE "ProductVersion", "2.1.0.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -197,7 +197,7 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_APP_TITLE           "OpenKeyUpdate"
+    IDS_APP_TITLE           "TechVKeyUpdate"
     IDC_OPENKEYUPDATE       "OPENKEYUPDATE"
 END
 
